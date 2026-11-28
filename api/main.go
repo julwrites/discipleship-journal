@@ -89,7 +89,7 @@ func main() {
 		if os.Getenv("APP_ENV") == "production" {
 			bundleName = "PROD_DJ_SECRETS"
 		}
-		if err := secretLoader.LoadBundle(ctx, bundleName); err == nil {
+		if err := secretLoader.LoadBundle(context.Background(), bundleName); err == nil {
 			logger.Info("Loaded consolidated secret bundle", "bundle", bundleName)
 		}
 	}
