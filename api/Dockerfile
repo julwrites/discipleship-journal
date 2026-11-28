@@ -1,7 +1,7 @@
 # Dockerfile for Go Backend
 
 # Build Stage
-FROM golang:1.24-alpine AS builder
+FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 
@@ -10,13 +10,18 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o main .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o main .
 
-# Run Stage
-FROM alpine:latest
+# Certificates Stage
+FROM alpine:latest AS certificates
+RUN apk --no-cache add ca-certificates
+
+# Run Stage (minimal scratch image to reduce Artifact Registry storage costs)
+FROM scratch
 
 WORKDIR /root/
 
+COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /app/main .
 COPY --from=builder /app/migrations ./migrations
 

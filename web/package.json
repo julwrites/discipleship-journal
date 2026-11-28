@@ -76,5 +76,9 @@
     "workbox-precaching": "^7.4.0",
     "workbox-routing": "^7.4.0",
     "workbox-strategies": "^7.4.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": ">=1.13.6",
+    "postcss-selector-parser": ">=6.1.5"
   }
 }

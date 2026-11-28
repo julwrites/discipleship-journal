@@ -83,6 +83,15 @@ func main() {
 	}
 	if secretLoader != nil {
 		defer func() { _ = secretLoader.Close() }()
+		// Attempt to preload consolidated JSON secret bundle to minimize Secret Manager costs.
+		// Falls back transparently to individual secrets / env vars if the bundle does not exist.
+		bundleName := "STG_DJ_SECRETS"
+		if os.Getenv("APP_ENV") == "production" {
+			bundleName = "PROD_DJ_SECRETS"
+		}
+		if err := secretLoader.LoadBundle(ctx, bundleName); err == nil {
+			logger.Info("Loaded consolidated secret bundle", "bundle", bundleName)
+		}
 	}
 
 	// Load configuration from Secret Manager or environment variables
