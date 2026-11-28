@@ -86,7 +86,6 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    if: github.base_ref == 'main'
     defaults:
       run:
         working-directory: ./web

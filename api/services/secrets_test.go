@@ -213,3 +213,47 @@ func TestSecretLoader_Close_WithClient(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, called)
 }
+
+func TestSecretLoader_LoadBundle(t *testing.T) {
+	mockClient := &MockSecretManagerClient{
+		accessSecretVersionFunc: func(ctx context.Context, req *secretmanagerpb.AccessSecretVersionRequest, opts ...gax.CallOption) (*secretmanagerpb.AccessSecretVersionResponse, error) {
+			if req.Name == "projects/test-project/secrets/PROD_DJ_SECRETS/versions/latest" {
+				return &secretmanagerpb.AccessSecretVersionResponse{
+					Payload: &secretmanagerpb.SecretPayload{
+						Data: []byte(`{"PROD_DJ_DB_HOST":"tidb.example","PROD_DJ_DB_PASSWORD":"secret"}`),
+					},
+				}, nil
+			}
+			return nil, errors.New("not found")
+		},
+	}
+
+	loader := &SecretLoader{
+		projectID: "test-project",
+		client:    mockClient,
+	}
+
+	err := loader.LoadBundle(context.Background(), "PROD_DJ_SECRETS")
+	assert.NoError(t, err)
+
+	host, err := loader.LoadSecret(context.Background(), "PROD_DJ_DB_HOST")
+	assert.NoError(t, err)
+	assert.Equal(t, "tidb.example", host)
+
+	pass, err := loader.LoadSecret(context.Background(), "PROD_DJ_DB_PASSWORD")
+	assert.NoError(t, err)
+	assert.Equal(t, "secret", pass)
+}
+
+func TestSecretLoader_LoadBundle_InvalidJSON(t *testing.T) {
+	t.Setenv("BAD_BUNDLE", "not-json")
+	loader := &SecretLoader{}
+	err := loader.LoadBundle(context.Background(), "BAD_BUNDLE")
+	assert.Error(t, err)
+}
+
+func TestSecretLoader_LoadBundle_NotFound(t *testing.T) {
+	loader := &SecretLoader{}
+	err := loader.LoadBundle(context.Background(), "MISSING_BUNDLE")
+	assert.Error(t, err)
+}
