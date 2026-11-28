@@ -2,9 +2,11 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
@@ -23,6 +25,8 @@ type SecretManagerClient interface {
 type SecretLoader struct {
 	projectID string
 	client    SecretManagerClient
+	mu        sync.RWMutex
+	bundle    map[string]string
 }
 
 // NewSecretLoader creates a new SecretLoader
@@ -61,10 +65,46 @@ func (sl *SecretLoader) Close() error {
 	return nil
 }
 
-// LoadSecret tries to load a secret from Google Secret Manager first,
-// then falls back to environment variable if Secret Manager fails or is unavailable
+// LoadBundle loads a JSON object secret (e.g. PROD_DJ_SECRETS / STG_DJ_SECRETS)
+// into the loader's in-memory bundle cache so multiple keys share a single
+// Secret Manager secret version to minimize GCP billing.
+func (sl *SecretLoader) LoadBundle(ctx context.Context, bundleSecretName string) error {
+	raw, err := sl.LoadSecret(ctx, bundleSecretName)
+	if err != nil {
+		return err
+	}
+
+	var parsed map[string]string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return fmt.Errorf("failed to parse JSON secret bundle %q: %w", bundleSecretName, err)
+	}
+
+	sl.mu.Lock()
+	if sl.bundle == nil {
+		sl.bundle = make(map[string]string, len(parsed))
+	}
+	for k, v := range parsed {
+		if v != "" {
+			sl.bundle[k] = v
+		}
+	}
+	sl.mu.Unlock()
+	return nil
+}
+
+// LoadSecret tries to load a secret from the loaded JSON bundle first,
+// then Google Secret Manager, and finally falls back to environment variables.
 func (sl *SecretLoader) LoadSecret(ctx context.Context, secretName string) (string, error) {
-	// First try Secret Manager if client is available
+	sl.mu.RLock()
+	if sl.bundle != nil {
+		if val, ok := sl.bundle[secretName]; ok && val != "" {
+			sl.mu.RUnlock()
+			return val, nil
+		}
+	}
+	sl.mu.RUnlock()
+
+	// Try Secret Manager if client is available
 	if sl.client != nil && sl.projectID != "" {
 		secret, err := sl.loadFromSecretManager(ctx, secretName)
 		if err == nil && secret != "" {
